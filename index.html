@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Stock Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', sans-serif; background: #0f1117; color: #e0e0e0; display: flex; flex-direction: column; height: 100vh; }
+
+  header { background: #1a1d27; padding: 14px 24px; display: flex; align-items: center; gap: 16px; border-bottom: 1px solid #2a2d3e; }
+  header h1 { font-size: 1.2rem; font-weight: 700; color: #fff; }
+  header span { font-size: 0.8rem; color: #7b8099; background: #252836; padding: 3px 10px; border-radius: 12px; }
+
+  .layout { display: flex; flex: 1; overflow: hidden; }
+  .sidebar { width: 220px; background: #13151f; border-right: 1px solid #2a2d3e; overflow-y: auto; padding: 12px 0; flex-shrink: 0; }
+  .sidebar h2 { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 1px; color: #555; padding: 8px 16px 4px; }
+  .company-item { padding: 12px 16px; cursor: pointer; border-left: 3px solid transparent; transition: all 0.15s; }
+  .company-item:hover { background: #1e2130; }
+  .company-item.active { background: #1e2130; border-left-color: #4f8ef7; }
+  .company-item .sym { font-weight: 700; font-size: 0.9rem; color: #fff; }
+  .company-item .name { font-size: 0.72rem; color: #7b8099; margin-top: 2px; }
+  .company-item .badge { font-size: 0.72rem; font-weight: 600; margin-top: 4px; }
+  .badge.pos { color: #34d399; }
+  .badge.neg { color: #f87171; }
+
+  .main { flex: 1; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 20px; }
+  .top-row { display: flex; gap: 16px; flex-wrap: wrap; }
+  .kpi { background: #1a1d27; border: 1px solid #2a2d3e; border-radius: 10px; padding: 16px 20px; flex: 1; min-width: 140px; }
+  .kpi .label { font-size: 0.72rem; color: #7b8099; text-transform: uppercase; letter-spacing: 0.5px; }
+  .kpi .value { font-size: 1.5rem; font-weight: 700; color: #fff; margin-top: 4px; }
+  .kpi .sub { font-size: 0.78rem; margin-top: 4px; }
+
+  .chart-card { background: #1a1d27; border: 1px solid #2a2d3e; border-radius: 10px; padding: 20px; }
+  .chart-card h3 { font-size: 0.85rem; color: #a0a8c0; margin-bottom: 16px; }
+  .chart-card .filters { display: flex; gap: 8px; margin-bottom: 14px; }
+  .filter-btn { background: #252836; border: none; color: #a0a8c0; padding: 5px 14px; border-radius: 6px; cursor: pointer; font-size: 0.78rem; }
+  .filter-btn.active, .filter-btn:hover { background: #4f8ef7; color: #fff; }
+
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
+
+  canvas { max-height: 260px; }
+
+  .compare-bar { background: #1a1d27; border: 1px solid #2a2d3e; border-radius: 10px; padding: 16px 20px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .compare-bar label { font-size: 0.8rem; color: #7b8099; }
+  .compare-bar select { background: #252836; border: 1px solid #3a3d4e; color: #fff; padding: 6px 10px; border-radius: 6px; font-size: 0.8rem; }
+  .compare-bar button { background: #4f8ef7; border: none; color: #fff; padding: 7px 18px; border-radius: 6px; cursor: pointer; font-size: 0.8rem; font-weight: 600; }
+  .compare-bar button:hover { background: #3d7ee0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Stock Dashboard</h1>
+  <span>NSE India</span>
+  <span id="header-gainer" style="margin-left:auto;"></span>
+</header>
+
+<div class="layout">
+  <aside class="sidebar">
+    <h2>Companies</h2>
+    <div id="company-list"><p style="padding:16px;color:#555;font-size:0.8rem">Loading…</p></div>
+  </aside>
+
+  <main class="main">
+    <div class="top-row" id="kpi-row">
+      <div class="kpi"><div class="label">Latest Close</div><div class="value" id="kpi-close">—</div><div class="sub" id="kpi-date" style="color:#7b8099"></div></div>
+      <div class="kpi"><div class="label">52-Week High</div><div class="value" id="kpi-high" style="color:#34d399">—</div></div>
+      <div class="kpi"><div class="label">52-Week Low</div><div class="value" id="kpi-low" style="color:#f87171">—</div></div>
+      <div class="kpi"><div class="label">Avg Close</div><div class="value" id="kpi-avg">—</div></div>
+      <div class="kpi"><div class="label">Best Day</div><div class="value" id="kpi-best" style="color:#34d399">—</div></div>
+      <div class="kpi"><div class="label">Worst Day</div><div class="value" id="kpi-worst" style="color:#f87171">—</div></div>
+    </div>
+
+    <div class="chart-card">
+      <h3 id="chart-title">Select a company to view chart</h3>
+      <div class="filters">
+        <button class="filter-btn active" onclick="loadChart(30, this)">30D</button>
+        <button class="filter-btn" onclick="loadChart(90, this)">90D</button>
+        <button class="filter-btn" onclick="loadChart(180, this)">6M</button>
+        <button class="filter-btn" onclick="loadChart(365, this)">1Y</button>
+      </div>
+      <canvas id="priceChart"></canvas>
+    </div>
+
+    <div class="two-col">
+      <div class="chart-card">
+        <h3>Daily Return (%)</h3>
+        <canvas id="returnChart"></canvas>
+      </div>
+      <div class="chart-card">
+        <h3>7-Day Rolling Volatility</h3>
+        <canvas id="volChart"></canvas>
+      </div>
+    </div>
+
+    <div class="compare-bar">
+      <label>Compare:</label>
+      <select id="cmp1"></select>
+      <span style="color:#555">vs</span>
+      <select id="cmp2"></select>
+      <select id="cmpDays">
+        <option value="30">30 days</option>
+        <option value="90">90 days</option>
+        <option value="180">180 days</option>
+      </select>
+      <button onclick="runCompare()">Compare</button>
+      <span id="winner-badge" style="font-size:0.8rem;color:#fbbf24;font-weight:600"></span>
+    </div>
+
+    <div class="chart-card" id="compare-card" style="display:none">
+      <h3 id="compare-title">Normalised Performance (base 100)</h3>
+      <canvas id="compareChart"></canvas>
+    </div>
+  </main>
+</div>
+
+<script>
+const API_HOST = window.location.hostname || '127.0.0.1';
+const IS_LOCAL_STATIC = window.location.protocol === 'file:' || ['5500', '5501'].includes(window.location.port);
+const API = IS_LOCAL_STATIC ? `http://${API_HOST}:8000` : '';
+
+let currentSymbol = null;
+let currentDays = 30;
+let priceChart;
+let returnChart;
+let volChart;
+let compareChart;
+
+async function init() {
+  try {
+    const response = await fetch(`${API}/companies`);
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    renderSidebar(data.companies);
+    populateCompare(data.companies);
+    showGainerBadge(data.companies);
+
+    if (data.companies.length) {
+      selectCompany(data.companies[0].symbol);
+    }
+  } catch (error) {
+    console.error('Dashboard init failed:', error);
+    document.getElementById('company-list').innerHTML =
+      `<p style="padding:16px;color:#f87171;font-size:0.8rem">Unable to load data. Keep the API running at <b>http://${API_HOST}:8000</b>.</p>`;
+    document.getElementById('chart-title').textContent = 'API not reachable';
+  }
+}
+
+function renderSidebar(companies) {
+  const list = document.getElementById('company-list');
+  list.innerHTML = companies.map((company) => {
+    const pct = company.change_pct != null ? company.change_pct.toFixed(2) : '—';
+    const badgeClass = company.change_pct >= 0 ? 'pos' : 'neg';
+    const sign = company.change_pct >= 0 ? '+' : '';
+
+    return `
+      <div class="company-item" id="item-${company.symbol}" onclick="selectCompany('${company.symbol}')">
+        <div class="sym">${company.symbol}</div>
+        <div class="name">${company.name}</div>
+        <div class="badge ${badgeClass}">${sign}${pct}% ₹${company.close ? company.close.toFixed(2) : '—'}</div>
+      </div>`;
+  }).join('');
+}
+
+function showGainerBadge(companies) {
+  if (!companies.length) {
+    return;
+  }
+
+  const sorted = [...companies].sort((a, b) => (b.change_pct || 0) - (a.change_pct || 0));
+  const top = sorted[0];
+  const bottom = sorted[sorted.length - 1];
+
+  document.getElementById('header-gainer').innerHTML =
+    `🟢 ${top.symbol} ${top.change_pct?.toFixed(2)}% &nbsp;&nbsp; 🔴 ${bottom.symbol} ${bottom.change_pct?.toFixed(2)}%`;
+}
+
+function populateCompare(companies) {
+  ['cmp1', 'cmp2'].forEach((id, index) => {
+    const select = document.getElementById(id);
+    select.innerHTML = companies.map((company, companyIndex) => {
+      const selected = companyIndex === index ? 'selected' : '';
+      return `<option value="${company.symbol}" ${selected}>${company.symbol}</option>`;
+    }).join('');
+  });
+}
+
+async function selectCompany(symbol) {
+  currentSymbol = symbol;
+  document.querySelectorAll('.company-item').forEach((element) => {
+    element.classList.remove('active');
+  });
+  document.getElementById(`item-${symbol}`)?.classList.add('active');
+  await Promise.all([loadChart(currentDays), loadSummary(symbol)]);
+}
+
+async function loadChart(days, button) {
+  if (!currentSymbol) {
+    return;
+  }
+
+  currentDays = days;
+
+  if (button) {
+    document.querySelectorAll('.filter-btn').forEach((item) => item.classList.remove('active'));
+    button.classList.add('active');
+  }
+
+  const response = await fetch(`${API}/data/${currentSymbol}?days=${days}`);
+  const data = await response.json();
+  const records = data.records;
+  const labels = records.map((record) => record.date.slice(5));
+  const closes = records.map((record) => record.close);
+  const ma7 = records.map((record) => record.ma_7);
+  const returns = records.map((record) => record.daily_return ? +(record.daily_return * 100).toFixed(3) : 0);
+  const volatility = records.map((record) => record.volatility);
+
+  document.getElementById('chart-title').textContent =
+    `${currentSymbol} — Closing Price & 7-Day MA (last ${days} days)`;
+
+  if (priceChart) {
+    priceChart.destroy();
+  }
+
+  priceChart = new Chart(document.getElementById('priceChart'), {
+    data: {
+      labels,
+      datasets: [
+        { type: 'line', label: 'Close', data: closes, borderColor: '#4f8ef7', backgroundColor: 'rgba(79,142,247,0.08)', borderWidth: 2, pointRadius: 0, tension: 0.3 },
+        { type: 'line', label: '7-Day MA', data: ma7, borderColor: '#fbbf24', borderWidth: 1.5, pointRadius: 0, borderDash: [4, 3], tension: 0.3 }
+      ]
+    },
+    options: chartOptions('₹')
+  });
+
+  if (returnChart) {
+    returnChart.destroy();
+  }
+
+  returnChart = new Chart(document.getElementById('returnChart'), {
+    data: {
+      labels,
+      datasets: [{
+        type: 'bar',
+        label: 'Daily Return %',
+        data: returns,
+        backgroundColor: returns.map((value) => value >= 0 ? 'rgba(52,211,153,0.7)' : 'rgba(248,113,113,0.7)'),
+        borderWidth: 0
+      }]
+    },
+    options: chartOptions('%')
+  });
+
+  if (volChart) {
+    volChart.destroy();
+  }
+
+  volChart = new Chart(document.getElementById('volChart'), {
+    data: {
+      labels,
+      datasets: [{ type: 'line', label: 'Volatility', data: volatility, borderColor: '#a78bfa', backgroundColor: 'rgba(167,139,250,0.1)', borderWidth: 2, pointRadius: 0, tension: 0.4, fill: true }]
+    },
+    options: chartOptions('')
+  });
+}
+
+async function loadSummary(symbol) {
+  const response = await fetch(`${API}/summary/${symbol}`);
+  const data = await response.json();
+
+  document.getElementById('kpi-close').textContent = `₹${data.latest_close?.toFixed(2) ?? '—'}`;
+  document.getElementById('kpi-date').textContent = data.latest_date ?? '';
+  document.getElementById('kpi-high').textContent = `₹${data.week52_high?.toFixed(2) ?? '—'}`;
+  document.getElementById('kpi-low').textContent = `₹${data.week52_low?.toFixed(2) ?? '—'}`;
+  document.getElementById('kpi-avg').textContent = `₹${data.avg_close?.toFixed(2) ?? '—'}`;
+  document.getElementById('kpi-best').textContent = `+${data.best_day_pct?.toFixed(2) ?? '—'}%`;
+  document.getElementById('kpi-worst').textContent = `${data.worst_day_pct?.toFixed(2) ?? '—'}%`;
+}
+
+async function runCompare() {
+  const symbol1 = document.getElementById('cmp1').value;
+  const symbol2 = document.getElementById('cmp2').value;
+  const days = document.getElementById('cmpDays').value;
+  const response = await fetch(`${API}/compare?symbol1=${symbol1}&symbol2=${symbol2}&days=${days}`);
+  const data = await response.json();
+  const stocks = data.stocks;
+  const labels = stocks[symbol1].dates.map((date) => date.slice(5));
+
+  document.getElementById('compare-card').style.display = 'block';
+  document.getElementById('winner-badge').textContent =
+    `Winner: ${data.winner} (${stocks[data.winner].total_return_pct > 0 ? '+' : ''}${stocks[data.winner].total_return_pct}%)`;
+
+  if (compareChart) {
+    compareChart.destroy();
+  }
+
+  compareChart = new Chart(document.getElementById('compareChart'), {
+    data: {
+      labels,
+      datasets: [
+        { type: 'line', label: `${symbol1} (${stocks[symbol1].total_return_pct > 0 ? '+' : ''}${stocks[symbol1].total_return_pct}%)`, data: stocks[symbol1].normalised, borderColor: '#4f8ef7', borderWidth: 2, pointRadius: 0, tension: 0.3 },
+        { type: 'line', label: `${symbol2} (${stocks[symbol2].total_return_pct > 0 ? '+' : ''}${stocks[symbol2].total_return_pct}%)`, data: stocks[symbol2].normalised, borderColor: '#f97316', borderWidth: 2, pointRadius: 0, tension: 0.3 }
+      ]
+    },
+    options: chartOptions('')
+  });
+}
+
+function chartOptions(unit) {
+  return {
+    responsive: true,
+    interaction: { mode: 'index', intersect: false },
+    plugins: {
+      legend: { labels: { color: '#a0a8c0', boxWidth: 12, font: { size: 11 } } },
+      tooltip: { callbacks: { label: (context) => ` ${unit}${context.parsed.y}` } }
+    },
+    scales: {
+      x: { ticks: { color: '#555', maxTicksLimit: 10, font: { size: 10 } }, grid: { color: '#1e2130' } },
+      y: { ticks: { color: '#555', font: { size: 10 } }, grid: { color: '#1e2130' } }
+    }
+  };
+}
+
+init();
+</script>
+</body>
+</html>
